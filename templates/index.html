@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineMatch — AI Movie Recommender</title>
+  <meta name="description" content="Content-based AI movie recommender powered by TF-IDF and cosine similarity on the TMDB 5000 dataset." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --surface2: #1a1a26;
+      --border: rgba(255,255,255,0.07);
+      --accent: #7c3aed;
+      --accent2: #a855f7;
+      --accent3: #c084fc;
+      --gold: #f59e0b;
+      --text: #f1f0ff;
+      --muted: #8b8aa8;
+      --glow: rgba(124,58,237,0.3);
+      --card-bg: rgba(15,15,22,0.9);
+      --radius: 14px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+    /* BG */
+    .bg-orbs { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(90px); opacity: 0.15; animation: drift 20s ease-in-out infinite alternate; }
+    .orb1 { width: 700px; height: 700px; background: #7c3aed; top: -300px; left: -200px; }
+    .orb2 { width: 500px; height: 500px; background: #2563eb; bottom: -200px; right: -150px; animation-delay: -7s; }
+    .orb3 { width: 350px; height: 350px; background: #db2777; top: 40%; left: 55%; animation-delay: -14s; }
+    @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(50px,40px) scale(1.12); } }
+
+    /* NAV */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 48px; height: 64px;
+      background: rgba(10,10,15,0.85); backdrop-filter: blur(24px);
+      border-bottom: 1px solid var(--border);
+    }
+    .logo { font-size: 1.4rem; font-weight: 800; background: linear-gradient(135deg, var(--accent2), var(--accent3)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.5px; }
+    .logo span { -webkit-text-fill-color: var(--text); opacity: 0.5; font-weight: 300; }
+    .nav-badge { font-size: 0.72rem; font-weight: 600; padding: 4px 14px; border-radius: 99px; background: rgba(124,58,237,0.18); color: var(--accent3); border: 1px solid rgba(124,58,237,0.3); }
+
+    /* LAYOUT */
+    main { position: relative; z-index: 1; max-width: 1300px; margin: 0 auto; padding: 52px 24px 100px; }
+
+    /* HERO */
+    .hero { text-align: center; margin-bottom: 52px; }
+    .hero-tag { display: inline-flex; align-items: center; gap: 10px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent3); margin-bottom: 20px; }
+    .hero-tag::before, .hero-tag::after { content: ''; height: 1px; width: 48px; background: currentColor; opacity: 0.4; }
+    h1 { font-size: clamp(2.4rem, 5vw, 4rem); font-weight: 900; line-height: 1.08; letter-spacing: -2px; margin-bottom: 16px; }
+    h1 span { background: linear-gradient(135deg, var(--accent2) 0%, var(--accent3) 45%, #60a5fa 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .hero-sub { font-size: 1.05rem; color: var(--muted); max-width: 480px; margin: 0 auto 40px; line-height: 1.65; }
+
+    /* SEARCH */
+    .search-wrap { position: relative; max-width: 640px; margin: 0 auto; }
+    .search-icon { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); font-size: 1.1rem; color: var(--muted); pointer-events: none; }
+    #searchInput {
+      width: 100%; padding: 18px 148px 18px 52px;
+      background: var(--surface2); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;
+      color: var(--text); font-size: 1rem; font-family: inherit; outline: none;
+      transition: border-color .25s, box-shadow .25s;
+    }
+    #searchInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124,58,237,0.15), 0 0 40px rgba(124,58,237,0.18); }
+    #searchInput::placeholder { color: var(--muted); }
+    #searchBtn {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      padding: 10px 24px; border-radius: 10px; border: none; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; font-weight: 700; font-size: 0.9rem; font-family: inherit;
+      box-shadow: 0 4px 24px var(--glow); transition: opacity .2s, transform .15s;
+    }
+    #searchBtn:hover { opacity: 0.88; transform: translateY(-50%) scale(1.04); }
+
+    /* AUTOCOMPLETE */
+    #autocomplete { position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 200; background: var(--surface2); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; overflow: hidden; display: none; box-shadow: 0 24px 60px rgba(0,0,0,0.55); max-height: 340px; overflow-y: auto; }
+    #autocomplete.show { display: block; animation: fadeDown .15s ease; }
+    @keyframes fadeDown { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:translateY(0); } }
+    .ac-item { display: flex; align-items: center; gap: 12px; padding: 11px 16px; cursor: pointer; transition: background .15s; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .ac-item:last-child { border-bottom: none; }
+    .ac-item:hover { background: rgba(124,58,237,0.14); }
+    .ac-poster-thumb { width: 36px; height: 52px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: var(--surface); }
+    .ac-emoji-thumb { width: 36px; height: 52px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; border-radius: 6px; background: var(--surface); flex-shrink: 0; }
+    .ac-text .ac-title { font-weight: 600; font-size: 0.92rem; }
+    .ac-text .ac-year { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+
+    /* SECTION HEADER */
+    .section-header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+    .section-header h2 { font-size: 1.2rem; font-weight: 700; white-space: nowrap; }
+    .pill { font-size: 0.72rem; font-weight: 700; padding: 3px 12px; border-radius: 99px; background: rgba(124,58,237,0.15); color: var(--accent3); white-space: nowrap; }
+    .divider { flex: 1; height: 1px; background: var(--border); }
+
+    /* SELECTED MOVIE HERO */
+    #selectedSection { display: none; margin-bottom: 48px; }
+    .sel-card {
+      display: grid; grid-template-columns: 200px 1fr; gap: 32px;
+      background: linear-gradient(135deg, rgba(22,22,36,0.95), rgba(12,12,20,0.95));
+      border: 1px solid rgba(124,58,237,0.25); border-radius: 20px; padding: 28px;
+      box-shadow: 0 12px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(124,58,237,0.1);
+      position: relative; overflow: hidden;
+    }
+    .sel-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at top left, rgba(124,58,237,0.12), transparent 55%); }
+    .sel-poster {
+      width: 200px; height: 290px; border-radius: 12px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0;
+      background: var(--surface2); display: flex; align-items: center; justify-content: center; font-size: 5rem;
+    }
+    .sel-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sel-info { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+    .sel-title { font-size: 1.9rem; font-weight: 900; letter-spacing: -0.8px; line-height: 1.15; margin-bottom: 6px; }
+    .sel-meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 14px; }
+    .sel-meta b { color: var(--accent3); }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .badge { padding: 4px 13px; border-radius: 99px; font-size: 0.75rem; font-weight: 600; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); }
+    .badge.star { background: rgba(245,158,11,0.15); color: var(--gold); border-color: rgba(245,158,11,0.3); }
+    .badge.genre { background: rgba(124,58,237,0.15); color: var(--accent3); border-color: rgba(124,58,237,0.25); }
+    .sel-overview { font-size: 0.9rem; line-height: 1.7; color: var(--muted); margin-bottom: 14px; }
+    .sel-credits { font-size: 0.82rem; color: var(--muted); }
+    .sel-credits span { color: var(--text); font-weight: 500; }
+
+    /* GRID */
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 20px; }
+
+    /* MOVIE CARD */
+    .card {
+      background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius);
+      overflow: hidden; cursor: pointer;
+      transition: transform .25s cubic-bezier(.34,1.56,.64,1), box-shadow .25s, border-color .25s;
+    }
+    .card:hover { transform: translateY(-7px) scale(1.02); box-shadow: 0 24px 56px rgba(0,0,0,0.5), 0 0 0 1px rgba(124,58,237,0.3); border-color: rgba(124,58,237,0.4); }
+    .card-poster {
+      width: 100%; height: 200px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(160deg, rgba(30,20,50,0.9), rgba(10,10,20,0.95));
+      border-bottom: 1px solid var(--border); position: relative; font-size: 4.5rem;
+    }
+    .card-poster img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s ease; }
+    .card:hover .card-poster img { transform: scale(1.07); }
+    .card-poster .emoji-fallback { font-size: 4rem; }
+    .score-badge {
+      position: absolute; top: 10px; right: 10px;
+      background: rgba(124,58,237,0.9); color: #fff;
+      font-size: 0.68rem; font-weight: 800; padding: 3px 9px; border-radius: 99px;
+      backdrop-filter: blur(6px); letter-spacing: 0.03em;
+    }
+    .card-body { padding: 13px 14px 14px; }
+    .card-title { font-weight: 700; font-size: 0.88rem; line-height: 1.35; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+    .card-year { font-size: 0.74rem; color: var(--muted); }
+    .card-rating { font-size: 0.78rem; font-weight: 700; color: var(--gold); display: flex; align-items: center; gap: 3px; }
+    .card-genres { font-size: 0.7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-cast { font-size: 0.7rem; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; }
+
+    /* SPINNER */
+    .spinner-wrap { display: none; flex-direction: column; align-items: center; gap: 16px; padding: 70px 0; }
+    .spinner { width: 48px; height: 48px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent2); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner-text { color: var(--muted); font-size: 0.9rem; }
+
+    /* EMPTY */
+    .empty-state { display: none; text-align: center; padding: 70px 20px; }
+    .empty-state .icon { font-size: 3rem; margin-bottom: 14px; }
+    .empty-state p { color: var(--muted); font-size: 0.95rem; }
+
+    /* TOAST */
+    #toast {
+      position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(80px);
+      background: var(--surface2); border: 1px solid var(--border); backdrop-filter: blur(12px);
+      padding: 12px 24px; border-radius: 12px; font-size: 0.88rem;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5); z-index: 999;
+      transition: transform .3s cubic-bezier(.34,1.56,.64,1); pointer-events: none;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* RESPONSIVE */
+    @media (max-width: 700px) {
+      nav { padding: 0 20px; }
+      main { padding: 32px 14px 60px; }
+      .sel-card { grid-template-columns: 1fr; }
+      .sel-poster { width: 100%; height: 220px; }
+      .sel-poster img { width: auto; max-width: 160px; height: 220px; margin: 0 auto; }
+      .sel-title { font-size: 1.4rem; }
+      .cards-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="bg-orbs">
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+</div>
+
+<nav>
+  <div class="logo">Cine<span>Match</span> 🎬</div>
+  <div class="nav-badge">AI · TMDB 5000</div>
+</nav>
+
+<main>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-tag">Content-Based AI Recommender</div>
+    <h1>Find Your Next<br /><span>Favourite Movie</span></h1>
+    <p class="hero-sub">Powered by TF-IDF &amp; cosine similarity. Pick any movie and we'll find what to watch next.</p>
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input id="searchInput" type="text" placeholder="e.g. Inception, The Dark Knight…" autocomplete="off" />
+      <button id="searchBtn">Recommend</button>
+      <div id="autocomplete"></div>
+    </div>
+  </section>
+
+  <!-- Selected movie -->
+  <section id="selectedSection">
+    <div class="section-header">
+      <h2>Selected Movie</h2>
+      <div class="divider"></div>
+    </div>
+    <div class="sel-card" id="selCard"></div>
+  </section>
+
+  <!-- Spinner -->
+  <div class="spinner-wrap" id="spinner">
+    <div class="spinner"></div>
+    <p class="spinner-text">Finding similar movies…</p>
+  </div>
+
+  <!-- Recommendations -->
+  <section id="recsSection" style="display:none">
+    <div class="section-header">
+      <h2>Recommended For You</h2>
+      <span class="pill" id="recsCount"></span>
+      <div class="divider"></div>
+    </div>
+    <div class="cards-grid" id="recsGrid"></div>
+  </section>
+
+  <!-- Empty -->
+  <div class="empty-state" id="emptyState">
+    <div class="icon">🎭</div>
+    <p>No results found — try a different title.</p>
+  </div>
+
+  <!-- Top Rated -->
+  <section id="featuredSection">
+    <div class="section-header">
+      <h2>Top Rated Movies</h2>
+      <span class="pill">Explore</span>
+      <div class="divider"></div>
+    </div>
+    <div class="cards-grid">
+      {% for m in featured %}
+      <div class="card" onclick="selectMovie('{{ m.title | replace("'", "\\'") }}')">
+        <div class="card-poster">
+          {% if m.poster_url %}
+            <img src="{{ m.poster_url }}" alt="{{ m.title }}" loading="lazy"
+                 onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
+            <span class="emoji-fallback" style="display:none">{{ m.poster }}</span>
+          {% else %}
+            <span class="emoji-fallback">{{ m.poster }}</span>
+          {% endif %}
+        </div>
+        <div class="card-body">
+          <div class="card-title" title="{{ m.title }}">{{ m.title }}</div>
+          <div class="card-row">
+            <span class="card-year">{{ m.year }}</span>
+            <span class="card-rating">★ {{ m.rating }}</span>
+          </div>
+          <div class="card-genres">{{ m.genres.split()[:3] | join(' · ') }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+const searchInput = document.getElementById('searchInput');
+const searchBtn   = document.getElementById('searchBtn');
+const acDiv       = document.getElementById('autocomplete');
+const spinner     = document.getElementById('spinner');
+const recsSection = document.getElementById('recsSection');
+const recsGrid    = document.getElementById('recsGrid');
+const recsCount   = document.getElementById('recsCount');
+const selSection  = document.getElementById('selectedSection');
+const selCard     = document.getElementById('selCard');
+const featSection = document.getElementById('featuredSection');
+const emptyState  = document.getElementById('emptyState');
+
+let acTimer = null;
+
+// ── Autocomplete ────────────────────────────────
+searchInput.addEventListener('input', () => {
+  clearTimeout(acTimer);
+  const q = searchInput.value.trim();
+  if (!q) { hideAC(); return; }
+  acTimer = setTimeout(() => fetchAC(q), 200);
+});
+searchInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { hideAC(); recommend(searchInput.value.trim()); }
+  if (e.key === 'Escape') hideAC();
+});
+document.addEventListener('click', e => { if (!e.target.closest('.search-wrap')) hideAC(); });
+
+async function fetchAC(q) {
+  const res  = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+  const data = await res.json();
+  if (!data.length) { hideAC(); return; }
+  acDiv.innerHTML = data.map(m => {
+    const thumb = m.poster_url
+      ? `<img class="ac-poster-thumb" src="${m.poster_url}" alt="${esc(m.title)}" onerror="this.outerHTML='<span class=\"ac-emoji-thumb\">${esc(m.poster)}</span>'">`
+      : `<span class="ac-emoji-thumb">${esc(m.poster)}</span>`;
+    return `<div class="ac-item" onclick="selectMovie('${escapeSQ(m.title)}')">
+      ${thumb}
+      <div class="ac-text"><div class="ac-title">${esc(m.title)}</div><div class="ac-year">${m.year}</div></div>
+    </div>`;
+  }).join('');
+  acDiv.classList.add('show');
+}
+function hideAC() { acDiv.classList.remove('show'); }
+function escapeSQ(s) { return s.replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── Recommend ────────────────────────────────────
+searchBtn.addEventListener('click', () => recommend(searchInput.value.trim()));
+function selectMovie(title) { hideAC(); searchInput.value = title; recommend(title); }
+
+async function recommend(title) {
+  if (!title) { showToast('Please enter a movie title 🎬'); return; }
+  setLoading(true);
+  try {
+    const res  = await fetch(`/api/recommend?title=${encodeURIComponent(title)}`);
+    const data = await res.json();
+    if (data.error || !data.selected) {
+      showEmpty(); showToast(`"${title}" not found in dataset`); setLoading(false); return;
+    }
+    renderSelected(data.selected);
+    renderRecs(data.recommendations);
+    featSection.style.display = 'none';
+    emptyState.style.display  = 'none';
+    setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50);
+  } catch (err) { 
+    console.error(err);
+    showToast('Error: ' + err.message); 
+  }
+  setLoading(false);
+}
+
+// ── Render selected ───────────────────────────────
+function renderSelected(m) {
+  const genres = m.genres.split(/\s+/).slice(0,5)
+    .map(g => `<span class="badge genre">${esc(g)}</span>`).join('');
+  const posterHTML = m.poster_url
+    ? `<img src="${esc(m.poster_url)}" alt="${esc(m.title)}" style="width:100%;height:100%;object-fit:cover"
+           onerror="this.style.display='none';this.parentElement.innerHTML+='<span style=\\"font-size:5rem\\">${esc(m.poster)}</span>'">`
+    : `<span style="font-size:5rem">${esc(m.poster)}</span>`;
+  const castList = m.cast ? m.cast.split(',').slice(0,4).map(c=>c.trim()).join(', ') : 'N/A';
+
+  selCard.innerHTML = `
+    <div class="sel-poster">${posterHTML}</div>
+    <div class="sel-info">
+      <div class="sel-title">${esc(m.title)}</div>
+      <div class="sel-meta">${m.year} &nbsp;·&nbsp; <b>${esc(m.director || 'Unknown')}</b></div>
+      <div class="badge-row">
+        <span class="badge star">★ ${m.rating}</span>
+        ${genres}
+      </div>
+      <p class="sel-overview">${esc(m.overview)}</p>
+      <div class="sel-credits">🎭 <span>${esc(castList)}</span></div>
+    </div>`;
+  selSection.style.display = 'block';
+}
+
+// ── Render recommendations ────────────────────────
+function renderRecs(recs) {
+  if (!recs.length) { showEmpty(); return; }
+  recsCount.textContent = `${recs.length} matches`;
+  recsGrid.innerHTML = recs.map(m => {
+    const posterHTML = m.poster_url
+      ? `<img src="${esc(m.poster_url)}" alt="${esc(m.title)}" loading="lazy"
+             onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+         <span class="emoji-fallback" style="display:none">${esc(m.poster)}</span>`
+      : `<span class="emoji-fallback">${esc(m.poster)}</span>`;
+    const genreStr = m.genres.split(/\s+/).slice(0,3).join(' · ');
+    const castStr  = m.cast ? m.cast.split(',').slice(0,2).map(c=>c.trim()).join(', ') : '';
+    return `<div class="card" onclick="selectMovie('${escapeSQ(m.title)}')">
+      <div class="card-poster">
+        ${posterHTML}
+        <span class="score-badge">${m.score}% match</span>
+      </div>
+      <div class="card-body">
+        <div class="card-title" title="${esc(m.title)}">${esc(m.title)}</div>
+        <div class="card-row">
+          <span class="card-year">${m.year}</span>
+          <span class="card-rating">★ ${m.rating}</span>
+        </div>
+        <div class="card-genres">${esc(genreStr)}</div>
+        ${castStr ? `<div class="card-cast">👤 ${esc(castStr)}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  recsSection.style.display = 'block';
+}
+
+function showEmpty() { recsSection.style.display='none'; selSection.style.display='none'; emptyState.style.display='block'; }
+function setLoading(on) {
+  spinner.style.display = on ? 'flex' : 'none';
+  if (on) { recsSection.style.display='none'; selSection.style.display='none'; emptyState.style.display='none'; }
+}
+
+// ── Toast ─────────────────────────────────────────
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>
